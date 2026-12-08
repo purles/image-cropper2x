@@ -54,6 +54,41 @@
             border-color: #007bff;
         }
 
+        .format-section {
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        .format-label {
+            font-size: 16px;
+            font-weight: 600;
+            color: #333;
+            margin-right: 10px;
+        }
+
+        .format-option {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            margin: 0 5px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: border-color 0.3s;
+        }
+
+        .format-option:has(input:checked) {
+            border-color: #007bff;
+            background: #f0f8ff;
+        }
+
+        .format-option.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
         .upload-section {
             margin-bottom: 30px;
             text-align: center;
@@ -307,6 +342,16 @@
             <input type="text" id="skuInput" class="sku-input" placeholder="Wpisz SKU produktu" maxlength="50">
         </div>
 
+        <div class="format-section">
+            <span class="format-label">Format zapisu:</span>
+            <label class="format-option">
+                <input type="radio" name="format" value="jpg" checked> JPG
+            </label>
+            <label class="format-option" id="webpOption">
+                <input type="radio" name="format" value="webp"> WebP
+            </label>
+        </div>
+
         <div class="upload-section">
             <div class="upload-area" id="uploadArea">
                 <div class="upload-text">Przeciągnij 3 zdjęcia tutaj lub kliknij aby wybrać</div>
@@ -317,7 +362,7 @@
 
         <div class="info-section">
             <div class="info-text">
-                🖼️ Wymiary docelowe: 1350x688 | 📸 Jakość: 95% | 🖱️ Użyj scrolla myszy do powiększania
+                🖼️ Wymiary docelowe: 1350x688 | 📸 <span id="formatInfo">Format: JPG, jakość: 95%</span> | 🖱️ Użyj scrolla myszy do powiększania
             </div>
         </div>
 
@@ -350,7 +395,12 @@
                 // Wymiary docelowe (do zapisu)
                 this.targetWidth = 1350;
                 this.targetHeight = 688;
-                this.quality = 0.95;
+                // Formaty zapisu (wymiary zawsze targetWidth x targetHeight)
+                this.formats = {
+                    jpg: { label: 'JPG', mime: 'image/jpeg', quality: 0.95, extension: 'jpg' },
+                    webp: { label: 'WebP', mime: 'image/webp', quality: 0.9, extension: 'webp' }
+                };
+                this.format = 'jpg';
                 this.isDragging = false;
                 this.dragData = {};
                 
@@ -366,6 +416,32 @@
                 this.saveAllBtn = document.getElementById('saveAllBtn');
                 this.clearAllBtn = document.getElementById('clearAllBtn');
                 this.progress = document.getElementById('progress');
+                this.formatInputs = document.querySelectorAll('input[name="format"]');
+                this.formatInfo = document.getElementById('formatInfo');
+                this.webpOption = document.getElementById('webpOption');
+                this.checkWebpSupport();
+
+                // Przeglądarka może przywrócić zaznaczenie po odświeżeniu strony
+                const checked = document.querySelector('input[name="format"]:checked:not(:disabled)');
+                if (checked) this.format = checked.value;
+                this.updateFormatInfo();
+            }
+
+            // Np. Safari nie zapisuje WebP z canvasa (zwraca PNG), wtedy wyłączamy tę opcję
+            checkWebpSupport() {
+                const testCanvas = document.createElement('canvas');
+                testCanvas.width = 1;
+                testCanvas.height = 1;
+                if (testCanvas.toDataURL('image/webp').startsWith('data:image/webp')) return;
+
+                this.webpOption.classList.add('disabled');
+                this.webpOption.querySelector('input').disabled = true;
+                this.webpOption.insertAdjacentText('beforeend', ' (niedostępny w tej przeglądarce)');
+            }
+
+            updateFormatInfo() {
+                const format = this.formats[this.format];
+                this.formatInfo.textContent = `Format: ${format.label}, jakość: ${Math.round(format.quality * 100)}%`;
             }
 
             bindEvents() {
@@ -382,7 +458,15 @@
                 
                 // SKU input
                 this.skuInput.addEventListener('input', () => this.updateSaveButton());
-                
+
+                // Format zapisu
+                this.formatInputs.forEach(input => {
+                    input.addEventListener('change', () => {
+                        this.format = input.value;
+                        this.updateFormatInfo();
+                    });
+                });
+
                 // Global mouse events
                 document.addEventListener('mousemove', this.handleDrag.bind(this));
                 document.addEventListener('mouseup', this.endDrag.bind(this));
@@ -760,8 +844,9 @@
                 this.progress.classList.remove('hidden');
                 this.saveAllBtn.disabled = true;
 
+                const format = this.formats[this.format];
                 for (let i = 0; i < this.images.length; i++) {
-                    await this.saveImage(i, `${sku}_${i + 1}`);
+                    await this.saveImage(i, `${sku}_${i + 1}`, format);
                 }
 
                 this.progress.classList.add('hidden');
@@ -769,7 +854,7 @@
                 alert(`Zapisano ${this.images.length} zdjęć w rozdzielczości ${this.targetWidth}x${this.targetHeight}!`);
             }
 
-            async saveImage(index, filename) {
+            async saveImage(index, filename, format) {
                 const imageData = this.images[index];
                 if (!imageData) return;
 
@@ -807,13 +892,13 @@
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement('a');
                         a.href = url;
-                        a.download = `${filename}.jpg`;
+                        a.download = `${filename}.${format.extension}`;
                         document.body.appendChild(a);
                         a.click();
                         document.body.removeChild(a);
                         URL.revokeObjectURL(url);
                         resolve();
-                    }, 'image/jpeg', this.quality);
+                    }, format.mime, format.quality);
                 });
             }
 
